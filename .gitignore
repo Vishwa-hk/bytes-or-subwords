@@ -1,0 +1,9 @@
+# environment
+.venv/
+__pycache__/
+*.pyc
+# datasets (download from Zenodo, see README) and per-run outputs / checkpoints (~8.6 GB)
+data/
+runs/
+# Word lock files
+~$*

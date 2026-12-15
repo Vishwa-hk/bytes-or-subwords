@@ -1,0 +1,72 @@
+{
+ "hien|xlmr|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": 1.7588053710246028,
+  "wilcoxon_p": 7.858602657506708e-11
+ },
+ "hien|muril|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": -2.645544443369564,
+  "wilcoxon_p": 0.7234035542823563
+ },
+ "hien|indicbert2|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": 0.16891867921868192,
+  "wilcoxon_p": 0.21327531329973226
+ },
+ "hien|canine|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": -0.3280109813824877,
+  "wilcoxon_p": 0.9853750719797176
+ },
+ "hien|byt5|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": 1.1694352613483465,
+  "wilcoxon_p": 1.5631940186722204e-12
+ },
+ "hien|most_robust_byte(byt5)_vs_most_robust_subword(indicbert2)_drop": {
+  "n_pairs": 45,
+  "mean_drop_byte": 0.5826838594315835,
+  "mean_drop_subword": 1.10094366197083,
+  "wilcoxon_p_byte_drops_less": 0.00011161148736960058
+ },
+ "hien|clean_bootstrap_indicbert2_vs_byt5_seed1": {
+  "f1_diff_pts": -1.755261471921843,
+  "p_subword_not_better": 0.983
+ },
+ "knen|xlmr|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": 1.3797622991674554,
+  "wilcoxon_p": 6.304418320723926e-08
+ },
+ "knen|muril|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": -1.2752109460725152,
+  "wilcoxon_p": 0.9999999873425338
+ },
+ "knen|indicbert2|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": 2.1251867438630967,
+  "wilcoxon_p": 7.105427357601002e-13
+ },
+ "knen|canine|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": -0.36741239534885656,
+  "wilcoxon_p": 0.9557952158994567
+ },
+ "knen|byt5|naft_vs_base_noisy": {
+  "n_pairs": 45,
+  "mean_gain_pts": -0.25580892803833194,
+  "wilcoxon_p": 0.6847091839511279
+ },
+ "knen|most_robust_byte(canine)_vs_most_robust_subword(xlmr)_drop": {
+  "n_pairs": 45,
+  "mean_drop_byte": 0.7927729557577203,
+  "mean_drop_subword": 1.1849710281736852,
+  "wilcoxon_p_byte_drops_less": 0.03624181668735105
+ },
+ "knen|clean_bootstrap_xlmr_vs_canine_seed1": {
+  "f1_diff_pts": 0.7561250030055977,
+  "p_subword_not_better": 0.3335
+ }
+}
