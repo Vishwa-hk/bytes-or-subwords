@@ -806,8 +806,8 @@ para("We set out a controlled study of whether tokenization-free encoders are mo
      "encoder trained with NAFT is therefore the better trade-off. Future work includes extending the study to "
      "token-level tasks such as named-entity recognition, evaluating on naturally occurring rather than "
      "synthetic noise, and testing efficient byte-level architectures such as byte patching "
-     "{cite:pagnoni24} on Indic scripts. Code and the noise generator are available at [[repository "
-     "link]].")
+     "{cite:pagnoni24} on Indic scripts. Code and the noise generator are available at "
+     "https://github.com/Vishwa-hk/bytes-or-subwords.")
 
 # --------------------------------------------------------------------------- references
 h1("References")

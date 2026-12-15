@@ -6,6 +6,8 @@ Byte-level (ByT5-small, CANINE-S) vs subword (XLM-R-base, MuRIL-base, IndicBERT 
 noisy, code-mixed Hindi–English and Kannada–English sentiment classification, plus the proposed
 **noise-aware fine-tuning (NAFT)**.
 
+Paper: [`paper/paper_draft.pdf`](paper/paper_draft.pdf) · Review 3 slides: [`paper/Review3_NAFT_vs_Baseline.pdf`](paper/Review3_NAFT_vs_Baseline.pdf)
+
 ## Layout
 | Path | What |
 |---|---|
