@@ -483,5 +483,7 @@ s.notes_slide.notes_text_frame.text = (
     "Close on the practical message: byte models are robust but expensive, and our noise-aware fine-tuning gives "
     "cheap subword models comparable or better noisy accuracy with no deployment cost.")
 
+prs.core_properties.author = prs.core_properties.last_modified_by = "Vishwa H, Varun T, Vikhyaath M"
+prs.core_properties.title = "Bytes or Subwords? Review 3"
 prs.save(OUT)
 print("wrote", OUT, len(prs.slides), "slides")

@@ -209,5 +209,8 @@ class PlainDoc:
         self.doc.add_page_break()
 
     def save(self, path):
+        cp = self.doc.core_properties
+        cp.author = cp.last_modified_by = "Vishwa H, Varun T, Vikhyaath M"
+        cp.comments = ""
         self.doc.save(path)
         print("wrote", path)

@@ -820,5 +820,7 @@ for i, key in enumerate(cite_order, start=1):
     add_runs(p, f"[{i}]\t" + REFS[key], size=8)
 
 unused = sorted(set(REFS) - set(cite_order))
+doc.core_properties.author = doc.core_properties.last_modified_by = "Vishwa H, Varun T, Vikhyaath M"
+doc.core_properties.comments = ""
 doc.save(OUT)
 print(f"wrote {OUT}  | {len(cite_order)} references cited | unused: {unused or 'none'}")
