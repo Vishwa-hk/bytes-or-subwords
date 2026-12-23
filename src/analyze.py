@@ -13,7 +13,7 @@ from sklearn.metrics import accuracy_score, f1_score
 
 sys.path.insert(0, str(Path(__file__).parent))
 from models import MODELS  # noqa: E402
-from run_queue import SEEDS, best_lrs, tag_for  # noqa: E402
+from run_queue import SEEDS, best_lrs, lr_scores, tag_for  # noqa: E402
 from token_stats import script_groups  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -189,10 +189,9 @@ def main():
     out += ["## Optimisation record\n", table(["Model", "Track", "Optimiser", "LR", "Precision", "Batch / per step", "Max length", "Best epoch D1 / D2"], rows)]
     rows = []
     for m in MODELS:
-        c = sorted((r["lr"], r["best_dev_macro_f1"]) for p in (ROOT / "runs").glob("lr_*/metrics.json")
-                   if (r := json.loads(p.read_text(encoding="utf-8")))["model"] == m)
+        c = sorted((lr_, f) for f, lr_ in lr_scores().get(m, []))
         rows.append([MODELS[m].pretty, TRACKS[MODELS[m].track], ", ".join(f"{a:g}: {100 * b:.1f}" for a, b in c)])
-    out += ["## Learning-rate search (dev macro-F1, 30% of D1, 2 epochs)\n", table(["Model", "Track", "LR: score"], rows)]
+    out += ["## Learning-rate search (dev macro-F1, 30% of D1; 2 epochs, 4 for encoder–decoder)\n", table(["Model", "Track", "LR: score"], rows)]
 
     ex = RES / "explain_clean.json"
     if ex.exists():

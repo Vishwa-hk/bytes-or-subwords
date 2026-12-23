@@ -1,12 +1,13 @@
 """Run a named batch of experiments one after another, skipping runs whose metrics.json already exists.
 
-  python src/run_queue.py lrsearch     learning-rate search on 30% of D1, 2 epochs
+  python src/run_queue.py lrsearch     learning-rate search on 30% of D1: 2 epochs, 4 for encoder-decoder models
   python src/run_queue.py main         every model x dataset x 3 seeds (seed 1 of everything first)
   python src/run_queue.py ablation     class weighting off, D2
   python src/run_queue.py main --list  print the jobs and whether they are done
 
 Training budget: D1 up to 4 epochs, stop after 1 epoch without a better dev score.
                  D2 up to 10 epochs, stop after 2. D2 is small, and ByT5 and MuRIL were still improving at 3-4 epochs.
+Encoder-decoder models first have to learn to write a label at all, so they get a longer search and patience 2 on D1.
 """
 import json
 import os
@@ -21,7 +22,12 @@ from models import MODELS  # noqa: E402
 
 SEEDS = [1, 2, 3]
 LR_GRID = {"adamw": [1e-5, 2e-5, 5e-5], "adafactor": [3e-4, 1e-3, 3e-3]}
-BUDGET = {"hien": ["--epochs", "4", "--patience", "1"], "knen": ["--epochs", "10", "--patience", "2"]}
+
+
+def budget(data, model):
+    if data == "knen":
+        return ["--epochs", "10", "--patience", "2"]
+    return ["--epochs", "4", "--patience", "2" if MODELS[model].track == "encdec" else "1"]
 
 
 def done(tag):
@@ -38,12 +44,23 @@ def hub_offline():
                       for s in MODELS.values()) else "0"
 
 
+def lr_prefix(model):
+    return "lr4_" if MODELS[model].track == "encdec" else "lr_"
+
+
+def lr_scores():
+    """model -> [(dev macro-F1, learning rate), ...] from the finished search runs."""
+    out = {}
+    for m in MODELS:
+        for p in sorted((ROOT / "runs").glob(f"{lr_prefix(m)}{m}_*/metrics.json")):
+            r = json.loads(p.read_text(encoding="utf-8"))
+            if r["model"] == m:  # "byt5_*" also matches byt5_ed tags
+                out.setdefault(m, []).append((r["best_dev_macro_f1"], r["lr"]))
+    return out
+
+
 def best_lrs():
-    cands = {}
-    for p in (ROOT / "runs").glob("lr_*/metrics.json"):
-        r = json.loads(p.read_text(encoding="utf-8"))
-        cands.setdefault(r["model"], []).append((r["best_dev_macro_f1"], r["lr"]))
-    return {m: max(c)[1] for m, c in cands.items()}
+    return {m: max(c)[1] for m, c in lr_scores().items()}
 
 
 def tag_for(data, model, seed):
@@ -58,8 +75,9 @@ def jobs(name):
     if name == "lrsearch":
         for m, s in MODELS.items():
             for lr in LR_GRID[s.optimizer]:
-                yield f"lr_{m}_{lr:g}", ["--model", m, "--data", "hien", "--lr", str(lr), "--epochs", "2",
-                                         "--train_frac", "0.3"]
+                ep = "4" if s.track == "encdec" else "2"
+                yield f"{lr_prefix(m)}{m}_{lr:g}", ["--model", m, "--data", "hien", "--lr", str(lr), "--epochs", ep,
+                                                    "--patience", ep, "--train_frac", "0.3"]
         return
     lrs = best_lrs()
     if name == "main":
@@ -67,11 +85,11 @@ def jobs(name):
             for d in ["knen", "hien"]:
                 for m in MODELS:
                     yield tag_for(d, m, s), ["--model", m, "--data", d, "--seed", str(s), "--lr",
-                                             str(lrs.get(m, MODELS[m].lr))] + BUDGET[d] + (["--save"] if s == 1 else [])
+                                             str(lrs.get(m, MODELS[m].lr))] + budget(d, m) + (["--save"] if s == 1 else [])
     elif name == "ablation":
         for s in SEEDS:
             yield f"cmp_knen_muril_noCW_s{s}", ["--model", "muril", "--data", "knen", "--seed", str(s), "--lr",
-                                                str(lrs["muril"]), "--class_weight", "off"] + BUDGET["knen"]
+                                                str(lrs["muril"]), "--class_weight", "off"] + budget("knen", "muril")
 
 
 def main():
