@@ -1,0 +1,258 @@
+{
+ "hien": {
+  "n": {
+   "all": 3000
+  },
+  "utf8_bytes_per_char": {
+   "all": 1.0255716948199864
+  },
+  "indicbert3": {
+   "tokens_per_text": {
+    "all": 36.07933333333333
+   },
+   "tokens_per_char": {
+    "all": 0.32020234890394345
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.0
+  },
+  "mmbert": {
+   "tokens_per_text": {
+    "all": 37.66766666666667
+   },
+   "tokens_per_char": {
+    "all": 0.3342987308818744
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.0
+  },
+  "xlmr": {
+   "tokens_per_text": {
+    "all": 39.36
+   },
+   "tokens_per_char": {
+    "all": 0.3493181078602491
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.010333333333333333
+  },
+  "muril": {
+   "tokens_per_text": {
+    "all": 38.653333333333336
+   },
+   "tokens_per_char": {
+    "all": 0.3430464751649262
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.20166666666666666
+  },
+  "indicbert2": {
+   "tokens_per_text": {
+    "all": 38.660666666666664
+   },
+   "tokens_per_char": {
+    "all": 0.3431115581457267
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.009
+  },
+  "canine": {
+   "tokens_per_text": {
+    "all": 114.67666666666666
+   },
+   "tokens_per_char": {
+    "all": 1.0177499038546876
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0
+  },
+  "byt5": {
+   "tokens_per_text": {
+    "all": 116.558
+   },
+   "tokens_per_char": {
+    "all": 1.0344466467473301
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0
+  },
+  "myt5": {
+   "tokens_per_text": {
+    "all": 117.20133333333334
+   },
+   "tokens_per_char": {
+    "all": 1.0401561991539212
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0
+  },
+  "mt5_ed": {
+   "tokens_per_text": {
+    "all": 40.77333333333333
+   },
+   "tokens_per_char": {
+    "all": 0.3618613732508949
+   },
+   "over_max_len": 0.0,
+   "texts_with_unk": 0.001
+  }
+ },
+ "knen": {
+  "n": {
+   "all": 768,
+   "roman": 540,
+   "mixed": 66,
+   "kannada": 162
+  },
+  "utf8_bytes_per_char": {
+   "all": 1.637359900373599,
+   "roman": 1.0207442529952162,
+   "mixed": 2.141490926924963,
+   "kannada": 2.6420367841940404
+  },
+  "indicbert3": {
+   "tokens_per_text": {
+    "all": 18.78515625,
+    "roman": 14.253703703703703,
+    "mixed": 25.166666666666668,
+    "kannada": 31.290123456790123
+   },
+   "tokens_per_char": {
+    "all": 0.3593275217932752,
+    "roman": 0.3258541128656704,
+    "mixed": 0.4073075036782737,
+    "kannada": 0.40711589430567824
+   },
+   "over_max_len": 0.005208333333333333,
+   "texts_with_unk": 0.0
+  },
+  "mmbert": {
+   "tokens_per_text": {
+    "all": 24.889322916666668,
+    "roman": 15.085185185185185,
+    "mixed": 36.696969696969695,
+    "kannada": 52.75925925925926
+   },
+   "tokens_per_char": {
+    "all": 0.4760896637608966,
+    "roman": 0.3448626222429194,
+    "mixed": 0.5939185875429132,
+    "kannada": 0.6864508874789174
+   },
+   "over_max_len": 0.01953125,
+   "texts_with_unk": 0.0
+  },
+  "xlmr": {
+   "tokens_per_text": {
+    "all": 18.286458333333332,
+    "roman": 15.262962962962963,
+    "mixed": 23.363636363636363,
+    "kannada": 26.296296296296298
+   },
+   "tokens_per_char": {
+    "all": 0.34978829389788296,
+    "roman": 0.34892680242157403,
+    "mixed": 0.37812653261402646,
+    "kannada": 0.34214119347843547
+   },
+   "over_max_len": 0.005208333333333333,
+   "texts_with_unk": 0.00390625
+  },
+  "muril": {
+   "tokens_per_text": {
+    "all": 17.9765625,
+    "roman": 15.674074074074074,
+    "mixed": 21.727272727272727,
+    "kannada": 24.123456790123456
+   },
+   "tokens_per_char": {
+    "all": 0.3438605230386052,
+    "roman": 0.35832521908471276,
+    "mixed": 0.3516429622363904,
+    "kannada": 0.31387037185768213
+   },
+   "over_max_len": 0.00390625,
+   "texts_with_unk": 0.05078125
+  },
+  "indicbert2": {
+   "tokens_per_text": {
+    "all": 16.5625,
+    "roman": 14.89074074074074,
+    "mixed": 19.53030303030303,
+    "kannada": 20.925925925925927
+   },
+   "tokens_per_char": {
+    "all": 0.31681195516811955,
+    "roman": 0.340417425172516,
+    "mixed": 0.3160863168219716,
+    "kannada": 0.27226728776805076
+   },
+   "over_max_len": 0.0013020833333333333,
+   "texts_with_unk": 0.0026041666666666665
+  },
+  "canine": {
+   "tokens_per_text": {
+    "all": 54.278645833333336,
+    "roman": 45.742592592592594,
+    "mixed": 63.78787878787879,
+    "kannada": 78.85802469135803
+   },
+   "tokens_per_char": {
+    "all": 1.0382565379825655,
+    "roman": 1.0457220270098642,
+    "mixed": 1.032368808239333,
+    "kannada": 1.026022006264557
+   },
+   "over_max_len": 0.0013020833333333333,
+   "texts_with_unk": 0
+  },
+  "byt5": {
+   "tokens_per_text": {
+    "all": 86.59895833333333,
+    "roman": 45.65,
+    "mixed": 133.3181818181818,
+    "kannada": 204.06172839506172
+   },
+   "tokens_per_char": {
+    "all": 1.6564881693648816,
+    "roman": 1.043605266500148,
+    "mixed": 2.1576753310446297,
+    "kannada": 2.655047787326319
+   },
+   "over_max_len": 0.03125,
+   "texts_with_unk": 0
+  },
+  "myt5": {
+   "tokens_per_text": {
+    "all": 56.375,
+    "roman": 43.1,
+    "mixed": 75.15151515151516,
+    "kannada": 92.9753086419753
+   },
+   "tokens_per_char": {
+    "all": 1.0783561643835617,
+    "roman": 0.9853096820625714,
+    "mixed": 1.2162824914173616,
+    "kannada": 1.209702031965304
+   },
+   "over_max_len": 0.005208333333333333,
+   "texts_with_unk": 0
+  },
+  "mt5_ed": {
+   "tokens_per_text": {
+    "all": 18.486979166666668,
+    "roman": 14.553703703703704,
+    "mixed": 23.954545454545453,
+    "kannada": 29.37037037037037
+   },
+   "tokens_per_char": {
+    "all": 0.3536239103362391,
+    "roman": 0.33271241691715,
+    "mixed": 0.387690044139284,
+    "kannada": 0.38213798088506945
+   },
+   "over_max_len": 0.005208333333333333,
+   "texts_with_unk": 0.0
+  }
+ }
+}

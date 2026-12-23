@@ -1,293 +1,218 @@
-"""Aggregate runs/*/metrics.json into result tables (CSV + Markdown), plots and significance tests.
+"""Turn runs/*/metrics.json into the result tables and significance tests of the comparison.
 
-  python src/analyze.py            -> results/ (tables.md, *.csv, fig_*.png, significance.json)
+  python src/analyze.py            -> results/tables.md, results/summary.json, results/significance.json
+
+Uses token_stats.json, efficiency.json and explain_clean.json from results/ when they exist.
 """
 import json
-import random
-from collections import defaultdict
+import sys
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-from sklearn.metrics import f1_score  # noqa: E402
+import numpy as np
+from sklearn.metrics import accuracy_score, f1_score
+
+sys.path.insert(0, str(Path(__file__).parent))
+from models import MODELS  # noqa: E402
+from run_queue import SEEDS, best_lrs, tag_for  # noqa: E402
+from token_stats import script_groups  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
-RES.mkdir(exist_ok=True)
-MODELS = ["xlmr", "muril", "indicbert2", "canine", "byt5"]
-PRETTY = {"xlmr": "XLM-R-base", "muril": "MuRIL-base", "indicbert2": "IndicBERT v2",
-          "canine": "CANINE-S", "byt5": "ByT5-small"}
-FAMS = ["KEY", "ROM", "SCR", "SOC", "MIX"]
-RATES = [0.1, 0.2, 0.3]
 DS = {"hien": "D1 hi–en", "knen": "D2 kn–en"}
+TRACKS = {"enc": "Encoder-only", "encdec": "Encoder–decoder"}
 
 
-def load():
-    runs = []
-    for p in (ROOT / "runs").glob("*/metrics.json"):
-        r = json.loads(p.read_text(encoding="utf-8"))
-        if r.get("train_frac", 1) < 1:
-            continue
-        runs.append(r)
-    return runs
+def load_run(tag):
+    p = ROOT / "runs" / tag / "metrics.json"
+    if not p.exists():
+        return None
+    r = json.loads(p.read_text(encoding="utf-8"))
+    r["preds"] = np.array(r.get("test_preds") or r.get("clean_preds"))
+    return r
 
 
-def cond(r):
-    if not r["naft"]:
-        return "base" if r["class_weighted"] or r["data"] == "hien" else "base_noCW"
-    return f"naft{r['naft']:g}" + (f"_ho{r['heldout']}" if r["heldout"] else "")
+def gold(data, classes):
+    rows = [json.loads(l) for l in (ROOT / "data" / "processed" / f"{data}_test.jsonl").open(encoding="utf-8")]
+    return np.array([classes.index(r["label"]) for r in rows]), [r["text"] for r in rows]
 
 
-def ms(vals, pct=True):
-    v = np.array(vals) * (100 if pct else 1)
-    return f"{v.mean():.1f} ± {v.std(ddof=1) if len(v) > 1 else 0:.1f}" if len(v) else "–"
+def mf1(y, p, C):
+    return f1_score(y, p, average="macro", labels=range(C), zero_division=0)
 
 
-def group(runs):
-    g = defaultdict(list)
-    for r in runs:
-        g[(r["data"], r["model"], cond(r))].append(r)
-    return g
+def ms(v, scale=100):
+    v = np.array(v, float) * scale
+    return "–" if not len(v) else f"{v.mean():.1f} ± {v.std(ddof=1):.1f}" if len(v) > 1 else f"{v[0]:.1f} (1 seed)"
 
 
-def f1(r, key):
-    return r["test"][key]["macro_f1"]
+def table(header, rows):
+    return "| " + " | ".join(header) + " |\n|" + "---|" * len(header) + "\n" + \
+        "".join("| " + " | ".join(map(str, r)) + " |\n" for r in rows)
 
 
-def mdtable(header, rows):
-    s = "| " + " | ".join(header) + " |\n|" + "---|" * len(header) + "\n"
-    return s + "".join("| " + " | ".join(map(str, row)) + " |\n" for row in rows)
+def fast_f1(y, P, C, idx):
+    """Macro-F1 for many bootstrap samples at once. idx: samples x n. Returns one value per sample."""
+    yy, pp = y[idx], P[idx]
+    f = np.zeros(len(idx))
+    for c in range(C):
+        tp = ((yy == c) & (pp == c)).sum(1)
+        den = (yy == c).sum(1) + (pp == c).sum(1)
+        f += np.where(den > 0, 2 * tp / np.maximum(den, 1), 0)
+    return f / C
 
 
-def lrsearch_table():
-    rows = []
-    for p in sorted((ROOT / "runs").glob("lr_*/metrics.json")):
-        r = json.loads(p.read_text(encoding="utf-8"))
-        rows.append((PRETTY[r["model"]], f"{r['lr']:g}", f"{100 * r['best_dev_macro_f1']:.1f}"))
-    return mdtable(["Model", "LR", "Dev macro-F1 (30% train, 2 ep)"], rows)
-
-
-def bootstrap_diff(y, pa, pb, n=2000, seed=0):
-    """Paired bootstrap over test items: P(macro-F1(a) <= macro-F1(b))."""
-    y, pa, pb = map(np.array, (y, pa, pb))
-    rng = np.random.default_rng(seed)
-    base = f1_score(y, pa, average="macro") - f1_score(y, pb, average="macro")
-    worse = 0
-    for _ in range(n):
-        i = rng.integers(0, len(y), len(y))
-        d = f1_score(y[i], pa[i], average="macro") - f1_score(y[i], pb[i], average="macro")
-        worse += d <= 0
-    return base, worse / n
+def paired_bootstrap(y, A, B, C, n=5000):
+    """Difference in seed-averaged macro-F1 (A - B): mean, 95% interval and two-sided p over resampled test texts."""
+    idx = np.random.default_rng(0).integers(0, len(y), (n, len(y)))
+    d = np.mean([fast_f1(y, p, C, idx) for p in A], 0) - np.mean([fast_f1(y, p, C, idx) for p in B], 0)
+    obs = np.mean([mf1(y, p, C) for p in A]) - np.mean([mf1(y, p, C) for p in B])
+    return {"diff_pts": 100 * obs, "ci95": [100 * float(q) for q in np.percentile(d, [2.5, 97.5])],
+            "p": float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / n))}
 
 
 def main():
-    import sys
     sys.stdout.reconfigure(encoding="utf-8")
-    runs = load()
-    g = group(runs)
-    out = ["# Results (auto-generated by src/analyze.py)\n"]
-    if list((ROOT / "runs").glob("lr_*")):
-        out += ["## LR search\n", lrsearch_table()]
+    R = {(d, m): [r for s in SEEDS if (r := load_run(tag_for(d, m, s)))] for d in DS for m in MODELS}
+    out, summary, sig = ["# Results (auto-generated by src/analyze.py)\n"], {}, {}
+    missing = [f"{d}/{m}: {len(v)} of {len(SEEDS)} seeds" for (d, m), v in R.items() if len(v) < len(SEEDS)]
+    if missing:
+        out.append("**INCOMPLETE** — " + "; ".join(missing) + "\n")
+    Y, C = {}, {}
+    for d in DS:
+        cl = next(r["classes"] for m in MODELS for r in R[(d, m)])
+        C[d], Y[d] = cl, gold(d, cl)
 
-    # Table: clean macro-F1 + accuracy
-    rows = []
-    for m in MODELS:
-        row = [PRETTY[m]]
-        for d in DS:
-            rs = g.get((d, m, "base"), [])
-            row += [ms([f1(r, "clean") for r in rs]), ms([r["test"]["clean"]["accuracy"] for r in rs])]
-        rows.append(row)
-    out += ["## Clean test (baseline fine-tuning), mean ± std over seeds\n",
-            mdtable(["Model", "D1 macro-F1", "D1 acc", "D2 macro-F1", "D2 acc"], rows)]
+    # 1. main comparison
+    for t, name in TRACKS.items():
+        rows = []
+        for m, s in MODELS.items():
+            if s.track == t:
+                rows.append([s.tokenizer, s.pretty] + [ms([r["test"]["clean"][k] for r in R[(d, m)]])
+                                                       for d in DS for k in ("macro_f1", "accuracy")])
+        out += [f"## {name}: test scores, mean ± std over 3 seeds\n",
+                table(["Tokenizer", "Model", "D1 macro-F1", "D1 accuracy", "D2 macro-F1", "D2 accuracy"], rows)]
+    for (d, m), rs in R.items():
+        if rs:
+            f = np.array([r["test"]["clean"]["macro_f1"] for r in rs]) * 100
+            summary[f"{d}|{m}"] = {"macro_f1": [float(f.mean()), float(f.std(ddof=1)) if len(f) > 1 else 0.0],
+                                   "accuracy": float(np.mean([r["test"]["clean"]["accuracy"] for r in rs]) * 100),
+                                   "per_class_f1": dict(zip(rs[0]["classes"], (100 * np.mean([r["test"]["clean"]["f1"] for r in rs], 0)).round(1).tolist())),
+                                   "seeds": [r["seed"] for r in rs], "lr": rs[0]["lr"]}
 
-    # Table: ΔF1 at p=0.3 per family, per dataset, baseline + NAFT
-    for c in ["base", "naft0.5"]:
-        for d in DS:
-            rows = []
-            for m in MODELS:
-                rs = g.get((d, m, c), [])
-                if not rs:
-                    continue
-                rows.append([PRETTY[m], ms([f1(r, "clean") for r in rs])] +
-                            [ms([f1(r, "clean") - f1(r, f"{fam}_0.3") for r in rs]) for fam in FAMS])
-            if rows:
-                out += [f"## ΔF1 (clean − noisy, points) at p=0.3 — {DS[d]} — {c}\n",
-                        mdtable(["Model", "Clean F1"] + FAMS, rows)]
-
-    # Table: efficiency (seed 1 baseline)
-    rows = []
-    for m in MODELS:
-        for d in DS:
-            rs = g.get((d, m, "base"), [])
-            if rs:
-                rows.append([PRETTY[m], DS[d], f"{rs[0]['params'] / 1e6:.0f}M",
-                             f"{np.mean([r['mean_input_len'] for r in rs]):.0f}",
-                             f"{np.mean([r['latency_ms_per_1k'] for r in rs]):.0f}",
-                             f"{np.mean([r['peak_gpu_gb'] for r in rs]):.1f}",
-                             f"{np.mean([r['train_time_s'] for r in rs]) / 60:.1f}",
-                             f"{rs[0]['lr']:g}", rs[0]["optimizer"], "fp16" if rs[0]["amp_fp16"] else "fp32",
-                             f"{rs[0]['effective_bs']}/{rs[0]['micro_bs']}"])
-    out += ["## Efficiency and optimisation record (baseline, mean over seeds)\n",
-            mdtable(["Model", "Data", "Params", "Mean len", "Latency ms/1k", "Peak GB", "Train min", "LR",
-                     "Optim", "Prec.", "BS eff/micro"], rows)]
-
-    # Table: NAFT vs baseline, MIX@0.3, clean
+    # 2. the planned pairs
+    pairs = [("myt5", "byt5", "MyT5 − ByT5, encoder-only (byte recoding)"),
+             ("myt5_ed", "byt5_ed", "MyT5 − ByT5, encoder–decoder (byte recoding)"),
+             ("byt5_ed", "byt5", "ByT5: encoder–decoder − encoder-only"),
+             ("myt5_ed", "myt5", "MyT5: encoder–decoder − encoder-only"),
+             ("byt5_ed", "mt5_ed", "ByT5 − mT5, encoder–decoder (bytes − SentencePiece)"),
+             ("myt5_ed", "mt5_ed", "MyT5 − mT5, encoder–decoder"),
+             ("indicbert3", "indicbert2", "IndicBERT v3 − v2")]
+    sub = [m for m, s in MODELS.items() if s.track == "enc" and s.tokenizer in ("BPE", "SentencePiece", "WordPiece")]
     rows = []
     for d in DS:
-        for m in MODELS:
-            b, n = g.get((d, m, "base"), []), g.get((d, m, "naft0.5"), [])
-            if b and n:
-                rows.append([DS[d], PRETTY[m], ms([f1(r, "clean") for r in b]), ms([f1(r, "clean") for r in n]),
-                             ms([f1(r, "MIX_0.3") for r in b]), ms([f1(r, "MIX_0.3") for r in n]),
-                             ms([f1(r, "clean") - f1(r, "MIX_0.3") for r in b]),
-                             ms([f1(r, "clean") - f1(r, "MIX_0.3") for r in n])])
-    if rows:
-        out += ["## Baseline vs NAFT (q=0.5)\n",
-                mdtable(["Data", "Model", "Clean base", "Clean NAFT", "MIX@0.3 base", "MIX@0.3 NAFT",
-                         "ΔF1 base", "ΔF1 NAFT"], rows)]
+        done = [m for m in sub if R[(d, m)]]
+        best = max(done, key=lambda m: np.mean([r["best_dev_macro_f1"] for r in R[(d, m)]]))  # chosen on dev, not test
+        extra = [(b, best, f"{MODELS[b].pretty} − best subword encoder ({MODELS[best].pretty})") for b in ("byt5", "myt5", "canine")]
+        for a, b, label in pairs + extra:
+            A, B = R[(d, a)], R[(d, b)]
+            if A and B:
+                r = paired_bootstrap(Y[d][0], [x["preds"] for x in A], [x["preds"] for x in B], len(C[d]))
+                sig[f"{d}|{a}-{b}"] = r
+                rows.append([DS[d], label, f"{r['diff_pts']:+.1f}", f"{r['ci95'][0]:+.1f} to {r['ci95'][1]:+.1f}",
+                             f"{r['p']:.3f}" + (" *" if r["p"] < 0.05 else "")])
+    out += ["## Paired comparisons (macro-F1 points)\n\nBootstrap over test texts, seeds averaged; * = p < 0.05, "
+            "not corrected for the number of comparisons.\n", table(["Data", "Comparison", "Difference", "95% interval", "p"], rows)]
 
-    # Ablations
+    # 3. D2 per class and by script
+    cl = C["knen"]
+    rows = [[MODELS[m].pretty, TRACKS[MODELS[m].track]] +
+            [f"{100 * np.mean([r['test']['clean']['f1'][i] for r in R[('knen', m)]]):.1f}" for i in range(len(cl))]
+            for m in MODELS if R[("knen", m)]]
+    sup = R[("knen", "xlmr")][0]["test"]["clean"]["support"] if R[("knen", "xlmr")] else [""] * len(cl)
+    out += ["## D2 per-class F1 (mean over seeds)\n", table(["Model", "Track"] + [f"{c} (n={n})" for c, n in zip(cl, sup)], rows)]
+    y, texts = Y["knen"]
+    G = script_groups(texts)
     rows = []
     for m in MODELS:
-        for c in ["naft0.25", "naft0.5", "naft0.75"]:
-            rs = g.get(("hien", m, c), [])
-            if rs and c != "naft0.5" or (c == "naft0.5" and g.get(("hien", m, "naft0.25"))):
-                rows.append([PRETTY[m], c.replace("naft", "q="), ms([f1(r, "clean") for r in rs]),
-                             ms([f1(r, "MIX_0.3") for r in rs])])
-    if rows:
-        out += ["## Ablation: NAFT probability q (D1)\n", mdtable(["Model", "q", "Clean", "MIX@0.3"], rows)]
+        if R[("knen", m)]:
+            P = [r["preds"] for r in R[("knen", m)]]
+            rows.append([MODELS[m].pretty, TRACKS[MODELS[m].track]] +
+                        [f"{100 * np.mean([accuracy_score(y[g], p[g]) for p in P]):.1f} / {100 * np.mean([f1_score(y[g], p[g], average='macro', labels=np.unique(y[g]), zero_division=0) for p in P]):.1f}"
+                         for g in G.values()])
+    out += ["## D2 by script: accuracy / macro-F1\n\nRoman < 10% Kannada letters, Kannada > 90%. Macro-F1 is over the classes present in each group. The Kannada group is small and "
+            f"{100 * (y[G['kannada']] == cl.index('Positive')).mean():.0f}% Positive, so read it with care.\n",
+            table(["Model", "Track"] + [f"{k} (n={int(g.sum())})" for k, g in G.items()], rows)]
+
+    # 4. encoder-decoder: does the freely written answer match?
+    rows = [[DS[d], MODELS[m].pretty, ms([r["written"]["valid"] for r in R[(d, m)]]), ms([r["written"]["agrees_with_scoring"] for r in R[(d, m)]]),
+             ms([r["written"]["macro_f1"] for r in R[(d, m)]])] for d in DS for m in MODELS if MODELS[m].track == "encdec" and R[(d, m)]]
+    out += ["## Encoder–decoder: freely written answers\n",
+            table(["Data", "Model", "Valid label %", "Same as label scoring %", "Macro-F1 of written answer"], rows)]
+
+    # 5. training budget and class weighting on D2
     rows = []
-    for m in MODELS:
-        for fam in ["KEY", "ROM", "SCR", "SOC"]:
-            ho = g.get(("hien", m, f"naft0.5_ho{fam}"), [])
-            if ho:
-                b = [r for r in g[("hien", m, "base")] if r["seed"] == 1]
-                n = [r for r in g[("hien", m, "naft0.5")] if r["seed"] == 1]
-                rows.append([PRETTY[m], fam, f"{100 * f1(b[0], fam + '_0.3'):.1f}",
-                             f"{100 * f1(n[0], fam + '_0.3'):.1f}", f"{100 * f1(ho[0], fam + '_0.3'):.1f}"])
-    if rows:
-        out += ["## Ablation: held-out noise family (D1, seed 1), macro-F1 on that family at p=0.3\n",
-                mdtable(["Model", "Family", "Baseline", "NAFT (all)", "NAFT (held out)"], rows)]
-    cw, nocw = g.get(("knen", "muril", "base"), []), g.get(("knen", "muril", "base_noCW"), [])
+    for m in ["xlmr", "muril", "indicbert2", "canine", "byt5"]:
+        old = [r for s in SEEDS if (r := load_run(f"knen_{m}_base_s{s}"))]
+        new = R[("knen", m)]
+        if old and new:
+            rows.append([MODELS[m].pretty, ms([r["test"]["clean"]["macro_f1"] for r in old]), ms([r["test"]["clean"]["macro_f1"] for r in new]),
+                         f"{np.mean([len(r['epochs_log']) for r in old]):.1f} → {np.mean([len(r['epochs_log']) for r in new]):.1f}"])
+    out += ["## D2: effect of the longer training budget (macro-F1)\n", table(["Model", "First version (3–4 epochs)", "Now (up to 10)", "Epochs run"], rows)]
+    nocw = [r for s in SEEDS if (r := load_run(f"cmp_knen_muril_noCW_s{s}"))]
     if nocw:
-        def minority_recall(rs):
-            return [np.mean(r["test"]["clean"]["recall"]) for r in rs]
-        out += ["## Ablation: class weighting on D2 (MuRIL)\n",
-                mdtable(["Setting", "Macro-F1", "Accuracy", "Mean per-class recall"],
-                        [["weighted CE", ms([f1(r, "clean") for r in cw]),
-                          ms([r["test"]["clean"]["accuracy"] for r in cw]), ms(minority_recall(cw))],
-                         ["unweighted CE", ms([f1(r, "clean") for r in nocw]),
-                          ms([r["test"]["clean"]["accuracy"] for r in nocw]), ms(minority_recall(nocw))]])]
+        rows = [[n, ms([r["test"]["clean"]["macro_f1"] for r in v]), ms([r["test"]["clean"]["accuracy"] for r in v]),
+                 ms([r["test"]["clean"]["f1"][cl.index("Mixed_feelings")] for r in v])]
+                for n, v in [("Weighted", R[("knen", "muril")]), ("Unweighted", nocw)]]
+        out += ["## Ablation: class-weighted loss on D2 (MuRIL)\n", table(["Loss", "Macro-F1", "Accuracy", "Mixed_feelings F1"], rows)]
 
-    # Per-class + confusion for seed 1 MuRIL & ByT5
-    for d in DS:
-        for m in ["muril", "byt5"]:
-            rs = [r for r in g.get((d, m, "base"), []) if r["seed"] == 1]
-            if rs:
-                r = rs[0]
-                c = r["test"]["clean"]
-                rows = [[cl, f"{100 * c['precision'][i]:.1f}", f"{100 * c['recall'][i]:.1f}",
-                         f"{100 * c['f1'][i]:.1f}", c["support"][i]] for i, cl in enumerate(r["classes"])]
-                out += [f"## Per-class (clean test, seed 1) — {PRETTY[m]} — {DS[d]}\n",
-                        mdtable(["Class", "P", "R", "F1", "Support"], rows),
-                        "Confusion (rows = true, cols = pred): " + json.dumps(c["confusion"]) + "\n"]
+    # 6. cost
+    ts = json.loads((RES / "token_stats.json").read_text(encoding="utf-8"))
+    eff = json.loads((RES / "efficiency.json").read_text(encoding="utf-8")) if (RES / "efficiency.json").exists() else {}
+    rows = []
+    for m, s in MODELS.items():
+        t = m if m in ts["hien"] else m.replace("_ed", "")
+        r1, r2, e = R[("hien", m)], R[("knen", m)], eff.get(m, {})
+        rows.append([s.pretty, TRACKS[s.track], f"{(r1 or r2)[0]['params'] / 1e6:.0f}M" if r1 or r2 else "–",
+                     f"{ts['hien'][t]['tokens_per_text']['all']:.0f} / {ts['knen'][t]['tokens_per_text']['all']:.0f}",
+                     f"{ts['knen'][t]['tokens_per_char']['kannada']:.2f}",
+                     *(f"{e[k]:.1f}" if k in e else "–" for k in ("ms_hien", "ms_knen", "peak_gb")),
+                     " / ".join(f"{np.mean([r['train_time_s'] for r in x]) / 60:.1f}" if x else "–" for x in (r1, r2))])
+    out += ["## Cost\n\nLatency: ms per text, batch of 16, fp32, RTX 5060 Ti; encoder–decoder models write their answer.\n",
+            table(["Model", "Track", "Params", "Tokens per text D1 / D2", "Tokens per char, Kannada script", "Latency D1", "Latency D2",
+                   "Inference peak GB", "Train min D1 / D2"], rows)]
 
-    # machine-readable summary for the paper builder
-    summ = {}
-    for (d, m, c), rs in g.items():
-        keys = list(rs[0]["test"].keys())
-        e = {"n_seeds": len(rs), "seeds": sorted(r["seed"] for r in rs)}
-        for k in keys:
-            v = np.array([f1(r, k) for r in rs]) * 100
-            e[k] = [float(v.mean()), float(v.std(ddof=1)) if len(v) > 1 else 0.0]
-            if k != "clean":
-                dv = np.array([f1(r, "clean") - f1(r, k) for r in rs]) * 100
-                e["drop_" + k] = [float(dv.mean()), float(dv.std(ddof=1)) if len(dv) > 1 else 0.0]
-        e["acc_clean"] = [float(np.mean([r["test"]["clean"]["accuracy"] for r in rs]) * 100),
-                          float(np.std([r["test"]["clean"]["accuracy"] for r in rs], ddof=1) * 100) if len(rs) > 1 else 0.0]
-        for k in ["params", "mean_input_len", "latency_ms_per_1k", "peak_gpu_gb", "train_time_s", "lr",
-                  "effective_bs", "micro_bs", "max_len"]:
-            e[k] = float(np.mean([r[k] for r in rs]))
-        e["optimizer"], e["amp_fp16"] = rs[0]["optimizer"], rs[0]["amp_fp16"]
-        e["epochs_run"] = float(np.mean([len(r["epochs_log"]) for r in rs]))
-        summ[f"{d}|{m}|{c}"] = e
-    (RES / "summary.json").write_text(json.dumps(summ, indent=1), encoding="utf-8")
+    # 7. optimisation record
+    lr = best_lrs()
+    rows = [[s.pretty, TRACKS[s.track], s.optimizer, f"{lr.get(m, s.lr):g}", s.precision, f"32 / {s.micro_bs}", s.max_len,
+             " / ".join(f"{np.mean([r.get('best_epoch', 1 + int(np.argmax([e['dev_macro_f1'] for e in r['epochs_log']]))) for r in R[(d, m)]]):.1f}"
+                        if R[(d, m)] else "–" for d in DS)] for m, s in MODELS.items()]
+    out += ["## Optimisation record\n", table(["Model", "Track", "Optimiser", "LR", "Precision", "Batch / per step", "Max length", "Best epoch D1 / D2"], rows)]
+    rows = []
+    for m in MODELS:
+        c = sorted((r["lr"], r["best_dev_macro_f1"]) for p in (ROOT / "runs").glob("lr_*/metrics.json")
+                   if (r := json.loads(p.read_text(encoding="utf-8")))["model"] == m)
+        rows.append([MODELS[m].pretty, TRACKS[MODELS[m].track], ", ".join(f"{a:g}: {100 * b:.1f}" for a, b in c)])
+    out += ["## Learning-rate search (dev macro-F1, 30% of D1, 2 epochs)\n", table(["Model", "Track", "LR: score"], rows)]
 
-    # significance: paired bootstrap on per-seed mean predictions is not available for noisy sets
-    # (only clean preds stored), so test (a) best byte vs best subword on clean test per seed via
-    # bootstrap, and (b) NAFT vs baseline drops across all seeds x families x rates with Wilcoxon.
-    from scipy.stats import wilcoxon
-    sig = {}
+    ex = RES / "explain_clean.json"
+    if ex.exists():
+        E = json.loads(ex.read_text(encoding="utf-8"))["summary"]
+        rows = [[MODELS[m].pretty, e["n"], f"{100 * e['kannada_word_share']:.0f}%", f"{100 * e['kannada_attr_share']:.0f}%",
+                 f"{e['top_word_overlap']:.2f}"] for m, e in E.items()]
+        out += ["## Explainability: Integrated Gradients on mixed-script D2 comments\n",
+                table(["Model", "Texts", "Kannada words", "Attribution on Kannada words", "Top-word agreement with the other models"], rows)]
+
+    # 8. confusion matrices, seed 1
     for d in DS:
         for m in MODELS:
-            b, n = g.get((d, m, "base"), []), g.get((d, m, "naft0.5"), [])
-            if b and n:
-                bd = {r["seed"]: r for r in b}
-                pairs = []
-                for r in n:
-                    if r["seed"] in bd:
-                        for fam in FAMS:
-                            for p in RATES:
-                                k = f"{fam}_{p}"
-                                pairs.append((f1(bd[r['seed']], k), f1(r, k)))
-                if len(pairs) > 5:
-                    x, y = np.array(pairs).T
-                    st = wilcoxon(y, x, alternative="greater")
-                    sig[f"{d}|{m}|naft_vs_base_noisy"] = {"n_pairs": len(pairs), "mean_gain_pts": float((y - x).mean() * 100),
-                                                          "wilcoxon_p": float(st.pvalue)}
-        # byte vs subword under noise: compare per-family/rate/seed F1 of best byte vs best subword (baseline)
-        byte = [m for m in ["canine", "byt5"] if g.get((d, m, "base"))]
-        sub = [m for m in ["xlmr", "muril", "indicbert2"] if g.get((d, m, "base"))]
-        if byte and sub:
-            def mean_drop(m):
-                return np.mean([f1(r, "clean") - f1(r, "MIX_0.3") for r in g[(d, m, "base")]])
-            bb, bs_ = min(byte, key=mean_drop), min(sub, key=mean_drop)
-            A = {r["seed"]: r for r in g[(d, bb, "base")]}
-            B = {r["seed"]: r for r in g[(d, bs_, "base")]}
-            pairs = [(f1(A[s], "clean") - f1(A[s], f"{fam}_{p}"), f1(B[s], "clean") - f1(B[s], f"{fam}_{p}"))
-                     for s in A if s in B for fam in FAMS for p in RATES]
-            x, y = np.array(pairs).T
-            st = wilcoxon(x, y, alternative="less")
-            sig[f"{d}|most_robust_byte({bb})_vs_most_robust_subword({bs_})_drop"] = {
-                "n_pairs": len(pairs), "mean_drop_byte": float(x.mean() * 100), "mean_drop_subword": float(y.mean() * 100),
-                "wilcoxon_p_byte_drops_less": float(st.pvalue)}
-            # clean-test paired bootstrap, seed 1
-            if 1 in A and 1 in B and "clean_preds" in A[1]:
-                te = [json.loads(l) for l in (ROOT / "data" / "processed" / f"{d}_test.jsonl").open(encoding="utf-8")]
-                cid = {c: i for i, c in enumerate(A[1]["classes"])}
-                y_true = [cid[r["label"]] for r in te]
-                diff, pval = bootstrap_diff(y_true, B[1]["clean_preds"], A[1]["clean_preds"])
-                sig[f"{d}|clean_bootstrap_{bs_}_vs_{bb}_seed1"] = {"f1_diff_pts": diff * 100, "p_subword_not_better": pval}
+            r = next((x for x in R[(d, m)] if x["seed"] == 1), None)
+            if r:
+                out.append(f"Confusion {DS[d]} {MODELS[m].pretty} ({TRACKS[MODELS[m].track]}), rows = true {r['classes']}: "
+                           + json.dumps(r["test"]["clean"]["confusion"]) + "\n")
     (RES / "tables.md").write_text("\n".join(out), encoding="utf-8")
-    plot_curves(g)
+    (RES / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     (RES / "significance.json").write_text(json.dumps(sig, indent=1), encoding="utf-8")
     print("\n".join(out))
-
-
-def plot_curves(g):
-    for c in ["base", "naft0.5"]:
-        fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.8), sharey=False)
-        for ax, d in zip(axes, DS):
-            for m, sty in zip(MODELS, ["-o", "-s", "-^", "--D", "--v"]):
-                rs = g.get((d, m, c), [])
-                if not rs:
-                    continue
-                ys = np.array([[f1(r, "clean")] + [f1(r, f"MIX_{p}") for p in RATES] for r in rs]) * 100
-                mu, sd = ys.mean(0), ys.std(0)
-                xs = [0] + RATES
-                ax.plot(xs, mu, sty, label=PRETTY[m], ms=4, lw=1.4)
-                ax.fill_between(xs, mu - sd, mu + sd, alpha=0.15)
-            ax.set_title(DS[d], fontsize=9)
-            ax.set_xlabel("noise rate p (MIX)", fontsize=8)
-            ax.set_ylabel("macro-F1 (%)", fontsize=8)
-            ax.tick_params(labelsize=7)
-            ax.grid(alpha=0.3)
-        axes[0].legend(fontsize=6.5, loc="lower left")
-        fig.tight_layout()
-        fig.savefig(RES / f"fig_degradation_{c}.png", dpi=200)
-        plt.close(fig)
 
 
 if __name__ == "__main__":
