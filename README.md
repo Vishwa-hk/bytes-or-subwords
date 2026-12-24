@@ -2,45 +2,72 @@
 
 Vishwa H, Varun T, Vikhyaath M · Dept. of Artificial Intelligence and Machine Learning, BMS College of Engineering, Bengaluru
 
-Byte-level (ByT5-small, CANINE-S) vs subword (XLM-R-base, MuRIL-base, IndicBERT v2) encoders on
-noisy, code-mixed Hindi–English and Kannada–English sentiment classification, plus the proposed
-**noise-aware fine-tuning (NAFT)**.
+A comparison of byte-level, character-level and subword pretrained models on code-mixed sentiment classification:
+**D1** Hindi–English (SentiMix, 3 classes) and **D2** Kannada–English (DravidianCodeMix, 5 classes).
+Every model is fine-tuned from its published weights, in one of two tracks:
 
-Paper: [`paper/paper_draft.pdf`](paper/paper_draft.pdf) · Review 3 slides: [`paper/Review3_NAFT_vs_Baseline.pdf`](paper/Review3_NAFT_vs_Baseline.pdf)
+- **Encoder-only:** encoder → mean pooling → dropout → linear layer.
+- **Encoder–decoder:** the full T5-type model writes the label as text.
+
+| Reads text as | Encoder-only | Encoder–decoder |
+|---|---|---|
+| BPE | IndicBERT v3 270M, mmBERT-base | |
+| SentencePiece (Unigram) | XLM-R-base | mT5-small |
+| WordPiece | MuRIL-base, IndicBERT v2 | |
+| Characters | CANINE-S | |
+| Bytes | ByT5-small (encoder) | ByT5-small |
+| Morpheme-based bytes | MyT5-small (encoder) | MyT5-small |
+
+## Main results (test macro-F1 %, mean of 3 seeds)
+| Track | Model | Tokenizer | D1 Hindi–English | D2 Kannada–English | ms per text D1 / D2 |
+|---|---|---|---|---|---|
+| Encoder-only | ByT5-small | Bytes | 70.2 ± 1.5 | 54.9 ± 1.1 | 5.0 / 3.7 |
+| Encoder-only | mmBERT-base | BPE | 70.2 ± 1.2 | 54.0 ± 0.6 | 1.2 / 0.9 |
+| Encoder-only | XLM-R-base | SentencePiece | 69.4 ± 2.4 | 54.7 ± 1.2 | 0.9 / 0.6 |
+| Encoder-only | MuRIL-base | WordPiece | 69.9 ± 0.2 | 53.5 ± 1.8 | 0.8 / 0.5 |
+| Encoder-only | IndicBERT v2 | WordPiece | 69.2 ± 0.7 | 53.7 ± 0.6 | 0.8 / 0.5 |
+| Encoder-only | MyT5-small | Morpheme bytes | 66.7 ± 1.1 | 53.0 ± 1.2 | 5.8 / 3.1 |
+| Encoder-only | IndicBERT v3 270M | BPE | 69.2 ± 0.7 | 50.4 ± 1.6 | 1.3 / 1.1 |
+| Encoder-only | CANINE-S | Characters | 69.2 ± 0.4 | 50.1 ± 1.3 | 1.2 / 0.8 |
+| Encoder–decoder | ByT5-small | Bytes | 71.7 ± 0.3 | 52.5 ± 1.6 | 7.4 / 6.0 |
+| Encoder–decoder | MyT5-small | Morpheme bytes | 67.3 ± 0.2 | 50.2 ± 1.5 | 7.2 / 4.7 |
+| Encoder–decoder | mT5-small | SentencePiece | 65.6 ± 1.2 | 48.0 ± 2.6 | 2.7 / 2.7 |
+
+- **Bytes match subwords.** The ByT5 encoder is level with the best subword encoder on both datasets (mmBERT, chosen on validation data; differences of +0.1 and +0.9 points, neither significant). As an encoder–decoder it beats mT5, its SentencePiece counterpart, by 6.1 points on D1 and 4.5 on D2.
+- **The newer models do not help here.** MyT5 needs less than half the units of ByT5 on Kannada script (1.21 vs 2.66 per character) but scores 3.5–4.4 points lower on D1; on D2 the gap is not significant. IndicBERT v3 ties v2 on D1 and is 3.4 points lower on D2.
+- **The decoder has a mixed effect.** For ByT5 it adds 1.4 points on D1 and costs 2.5 on D2.
+- **Bytes cost time.** The ByT5 encoder takes 5.5–7.6 times as long per text as XLM-R, MuRIL and IndicBERT v2.
+- **Training length matters.** An earlier version stopped after 3–4 epochs on D2 and put ByT5 last (45.3). With up to 10 epochs and early stopping for every model it reaches 54.9.
+
+Limits: ByT5-small and mT5-small have the same total size (300M parameters), but 85% of mT5-small is its input and output vocabulary tables, so ByT5-small has a much larger network behind them (width 1472 vs 512). Their gap is therefore not purely a tokenizer effect. The cleaner byte test is MyT5 vs ByT5, which have identical architectures but different pretraining runs. Learning rates were searched on D1 only; D2 is small (768 test comments); p-values are not corrected for the number of comparisons.
+
+Full tables, significance tests, per-class and per-script scores, cost and learning-rate search: [`results/tables.md`](results/tables.md).
 
 ## Layout
 | Path | What |
 |---|---|
-| `src/prepare_data.py` | raw SentiMix + DravidianCodeMix → `data/processed/*.jsonl` (mojibake repair, URL/mention placeholders, lexicons) |
-| `src/noise.py` | seeded noise generator: KEY, ROM, SCR, SOC, MIX; `naft_corrupt` for training |
-| `src/make_noisy_tests.py` | fixed corrupted test sets `data/noisy/{ds}_{FAM}_{p}.jsonl` |
-| `src/models.py` | model registry + shared head (mean pool → dropout → linear) |
-| `src/train.py` | fine-tune / evaluate one (model, data, seed, NAFT) configuration → `runs/<tag>/metrics.json` |
-| `src/run_queue.py` | batches: `lrsearch`, `baseline`, `naft`, `ablation` (resumable) |
-| `src/analyze.py` | tables (`results/tables.md`), degradation plots, significance |
-| `src/explain.py` | Integrated Gradients attribution analysis |
+| `src/prepare_data.py` | raw SentiMix + DravidianCodeMix → `data/processed/*.jsonl` (mojibake repair, URL/mention placeholders) |
+| `src/models.py` | model registry, encoder-only classifier, encoder–decoder classifier |
+| `src/train.py` | fine-tune and test one (model, data, seed) → `runs/<tag>/metrics.json` |
+| `src/run_queue.py` | batches `lrsearch`, `main`, `ablation`; finished runs are skipped, so it can be stopped and restarted |
+| `src/token_stats.py` | how many units each tokenizer needs, by script |
+| `src/bench.py` | inference speed and memory |
+| `src/explain.py` | which words each encoder relies on (word removal, cross-checked with Integrated Gradients) |
+| `src/analyze.py` | all tables and paired bootstrap tests |
 | `notebooks/*.ipynb` | self-contained Colab notebooks (T4), generated by `notebooks/build_notebooks.py` |
-| `paper/` | IEEE paper (`paper_draft.pdf`), group write-up, Review 1 proposal, Review 3 slides, and the scripts that build them |
-| `results/` | final tables (`tables.md`), per-condition summary, significance tests, explainability outputs, figures |
+| `paper/` | written material so far. It still describes the earlier noise study and is being rewritten around this comparison |
 
 ## Reproduce
 ```
 python -m venv .venv && .venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu128
-.venv\Scripts\pip install transformers captum indic-transliteration ftfy scikit-learn matplotlib
+.venv\Scripts\pip install transformers sentencepiece captum indic-transliteration ftfy scikit-learn
+# IndicBERT v3 is gated: accept its terms on Hugging Face, then run `hf auth login`
 # download the two Zenodo zips into data/raw/{sentimix,dcm} and unzip (see notebook 1), then:
-python src/prepare_data.py && python src/make_noisy_tests.py
-python src/run_queue.py lrsearch && python src/run_queue.py baseline && python src/run_queue.py naft && python src/run_queue.py ablation
-python src/analyze.py && python src/explain.py --data hien --cond base && python src/explain.py --data hien --cond naft0.5
+python src/prepare_data.py
+run_all.bat                     # learning-rate search, main runs, ablation (about 11 h on an RTX 5060 Ti)
+python src/token_stats.py && python src/bench.py && python src/explain.py && python src/analyze.py
 ```
-Set `HF_HUB_OFFLINE=1` once the five models are cached (avoids Hub rate limits).
-
-## Main results (mean of 3 seeds, macro-F1 %)
-- Clean Hindi–English: all five encoders tie at 69.2–69.9; Kannada–English: IndicBERT v2 best (51.5), ByT5 lowest (45.3).
-- Robustness: ByT5 degrades least (average drop 0.6 vs 1.1 for the best subword model on Hindi–English, Wilcoxon p = 1.1e-4); CANINE is not more robust.
-- NAFT: +1–2 points clean and noisy for XLM-R (both datasets), ByT5 (Hindi–English) and IndicBERT v2 (Kannada–English); generalises to noise families held out of training.
-- Cost: ByT5 is ~13x slower at inference than the subword encoders.
-
-Full tables: `results/tables.md`. Model checkpoints and per-run logs (`runs/`, ~8.6 GB) and the datasets (`data/`) are not in the repository; the notebooks and the commands below regenerate them.
+Datasets (`data/`), checkpoints and per-run logs (`runs/`) are not in the repository; the commands above and the notebooks regenerate them.
 
 ## Data citations
 - P. Patwa et al., SemEval-2020 Task 9 (SentiMix), Zenodo record 3974927.

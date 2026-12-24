@@ -1,7 +1,7 @@
 """Convert the raw SentiMix (hi-en) and DravidianCodeMix Kannada (kn-en) files into clean JSONL splits.
 
 Output: data/processed/{hien,knen}_{train,dev,test}.jsonl with fields text, label; plus Romanized-Hindi and
-English word lexicons derived from SentiMix train language tags (used by script-mixing noise).
+English word lexicons derived from SentiMix train language tags (only used by the earlier noise study, tag noise-naft-v1).
 """
 import csv
 import ftfy
@@ -80,7 +80,7 @@ def build_hien():
 
 def build_hindi_lexicon(rows):
     """Word lists from SentiMix *train* tags: words tagged Hin more often than Eng -> Hindi lexicon,
-    the reverse -> English lexicon. Used by script-mixing noise (which words to transliterate)."""
+    the reverse -> English lexicon. Only used by the earlier noise study (which words to transliterate)."""
     hin, eng = Counter(), Counter()
     for r in rows:
         for tok, lg in r["tok_langs"]:

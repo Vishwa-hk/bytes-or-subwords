@@ -93,6 +93,8 @@ def main():
 
     spec = MODELS[a.model]
     lr, precision, max_len = a.lr or spec.lr, a.precision or spec.precision, spec.max_len
+    if precision == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
+        precision = "fp32"  # e.g. the Colab T4: bf16 is only emulated there
     micro = a.micro_bs or spec.micro_bs
     accum = max(1, a.bs // micro)
     tag = a.tag or f"cmp_{a.data}_{a.model}_s{a.seed}"

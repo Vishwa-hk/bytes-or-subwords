@@ -196,10 +196,13 @@ def main():
     ex = RES / "explain_clean.json"
     if ex.exists():
         E = json.loads(ex.read_text(encoding="utf-8"))["summary"]
-        rows = [[MODELS[m].pretty, e["n"], f"{100 * e['kannada_word_share']:.0f}%", f"{100 * e['kannada_attr_share']:.0f}%",
-                 f"{e['top_word_overlap']:.2f}"] for m, e in E.items()]
-        out += ["## Explainability: Integrated Gradients on mixed-script D2 comments\n",
-                table(["Model", "Texts", "Kannada words", "Attribution on Kannada words", "Top-word agreement with the other models"], rows)]
+        rows = [[MODELS[m].pretty, e["n"], f"{100 * e['kannada_word_share']:.0f}%", f"{100 * e['removal_kannada_share']:.0f}%",
+                 f"{e['top_word_overlap']:.2f}", f"{100 * e['ig_kannada_share']:.0f}%", f"{100 * e['ig_median_gap']:.0f}%",
+                 f"{e['removal_ig_rank_corr']:.2f}"] for m, e in E.items()]
+        out += ["## Explainability on mixed-script D2 comments\n\nImportance of a word = change in the log-probability of the predicted class when the word is removed. "
+                "Integrated Gradients (IG) is a cross-check; its error is how far the attributions are from adding up to the change in the class score.\n",
+                table(["Model", "Texts", "Kannada words", "Importance on Kannada words", "Top-2 word agreement with the other models",
+                       "IG: attribution on Kannada words", "IG: median error", "Rank correlation, removal vs IG"], rows)]
 
     # 8. confusion matrices, seed 1
     for d in DS:
